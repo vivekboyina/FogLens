@@ -3,6 +3,7 @@ import { AppShell, type AppView } from './components/AppShell'
 import { DesignSystemPreview } from './components/DesignSystemPreview'
 import { PlannerMap, type PickTarget } from './components/PlannerMap'
 import { PlannerSidebar } from './components/PlannerSidebar'
+import { ReportPanel } from './components/ReportPanel'
 import {
   DEMO_OBSERVATIONS,
   DEMO_PRESETS,
@@ -71,6 +72,7 @@ export function App() {
           observations={selectedOffset === 0 ? DEMO_OBSERVATIONS : []}
         />
       }
+      reportView={<ReportPanel />}
       designSystemView={<DesignSystemPreview />}
     />
   )

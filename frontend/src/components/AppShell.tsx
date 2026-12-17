@@ -1,20 +1,22 @@
-import { Layers, Map, Moon, Palette, Sun } from 'lucide-react'
+import { Layers, Map, MessageSquarePlus, Moon, Palette, Sun } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { FogLensLogo } from './Logo'
 
-export type AppView = 'planner' | 'design-system'
+export type AppView = 'planner' | 'report' | 'design-system'
 
 export function AppShell({
   view,
   onViewChange,
   sidebar,
   mapCanvas,
+  reportView,
   designSystemView,
 }: {
   view: AppView
   onViewChange: (v: AppView) => void
   sidebar: ReactNode
   mapCanvas: ReactNode
+  reportView: ReactNode
   designSystemView: ReactNode
 }) {
   const [dark, setDark] = useState(false)
@@ -45,6 +47,18 @@ export function AppShell({
           </button>
           <button
             type="button"
+            onClick={() => onViewChange('report')}
+            className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
+              view === 'report'
+                ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Report</span>
+          </button>
+          <button
+            type="button"
             onClick={() => onViewChange('design-system')}
             className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
               view === 'design-system'
@@ -68,6 +82,8 @@ export function AppShell({
 
       {view === 'design-system' ? (
         <main className="flex-1 overflow-y-auto p-6">{designSystemView}</main>
+      ) : view === 'report' ? (
+        <main className="flex-1 overflow-y-auto p-6">{reportView}</main>
       ) : (
         <div className="relative flex flex-1 overflow-hidden">
           <aside className="hidden w-96 shrink-0 overflow-y-auto border-r border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 md:block">
