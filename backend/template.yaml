@@ -1,14 +1,43 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
-Description: FogLens MVP backend (API Gateway HTTP API + Python Lambda)
+Description: FogLens MVP backend (API Gateway HTTP API + Python Lambda + DynamoDB)
+
+Parameters:
+  CognitoUserPoolId:
+    Type: String
+    Default: ""
+  CognitoClientId:
+    Type: String
+    Default: ""
 
 Globals:
   Function:
     Runtime: python3.11
     Timeout: 10
     MemorySize: 128
+    Environment:
+      Variables:
+        REPORTS_TABLE_NAME: !Ref ReportsTable
 
 Resources:
+  ReportsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
+
   HttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
@@ -23,6 +52,17 @@ Resources:
         AllowHeaders:
           - Content-Type
           - Authorization
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 20
+        ThrottlingRateLimit: 10
+      Auth:
+        Authorizers:
+          CognitoAuthorizer:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPoolId}"
+              audience:
+                - !Ref CognitoClientId
 
   HealthFunction:
     Type: AWS::Serverless::Function
@@ -37,8 +77,72 @@ Resources:
             Path: /api/v1/health
             Method: GET
 
+  PlanFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: handlers.plan.plan_handler
+      Events:
+        PlanPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/v1/plan
+            Method: POST
+
+  ListReportsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: handlers.reports.list_reports_handler
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ReportsTable
+      Events:
+        ReportsGet:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/v1/reports
+            Method: GET
+
+  CreateReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: handlers.reports.create_report_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ReportsTable
+      Events:
+        ReportsPost:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/v1/reports
+            Method: POST
+            Auth:
+              Authorizer: CognitoAuthorizer
+
+  DeleteReportFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: src/
+      Handler: handlers.reports.delete_report_handler
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ReportsTable
+      Events:
+        ReportsDelete:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref HttpApi
+            Path: /api/v1/reports/{id}
+            Method: DELETE
+            Auth:
+              Authorizer: CognitoAuthorizer
+
 Outputs:
   ApiUrl:
     Description: HTTP API endpoint URL
     Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"
-
