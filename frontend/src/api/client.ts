@@ -106,3 +106,59 @@ export async function planJourney(
   }
 }
 
+export interface ReportDto {
+  id: string
+  lat: number
+  lon: number
+  band: string
+  createdAt: string
+  expiresAt: number
+  accuracyM?: number
+}
+
+export async function listNearbyReports(lat: number, lon: number): Promise<ReportDto[]> {
+  const resp = await fetch(`${API_BASE}/api/v1/reports?lat=${lat}&lon=${lon}`)
+  const data = await resp.json().catch(() => null)
+  if (!resp.ok) {
+    throw new ApiError(resp.status, data?.error?.code || 'API_ERROR', data?.error?.message || 'Failed to load reports')
+  }
+  return (data?.reports ?? []) as ReportDto[]
+}
+
+export async function createReport(
+  idToken: string,
+  payload: {
+    lat: number
+    lon: number
+    band: string
+    accuracyM?: number | null
+    consent: boolean
+    stationaryOrPassenger: boolean
+  },
+): Promise<ReportDto> {
+  const resp = await fetch(`${API_BASE}/api/v1/reports`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
+    body: JSON.stringify(payload),
+  })
+  const data = await resp.json().catch(() => null)
+  if (!resp.ok) {
+    throw new ApiError(resp.status, data?.error?.code || 'API_ERROR', data?.error?.message || 'Failed to submit report')
+  }
+  return data.report as ReportDto
+}
+
+export async function deleteReport(idToken: string, reportId: string): Promise<void> {
+  const resp = await fetch(`${API_BASE}/api/v1/reports/${encodeURIComponent(reportId)}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${idToken}` },
+  })
+  if (!resp.ok) {
+    const data = await resp.json().catch(() => null)
+    throw new ApiError(resp.status, data?.error?.code || 'API_ERROR', data?.error?.message || 'Failed to delete report')
+  }
+}
+

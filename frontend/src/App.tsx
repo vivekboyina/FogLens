@@ -176,7 +176,13 @@ export function App() {
           observations={mode === 'demo' && selectedOffset === 0 ? DEMO_OBSERVATIONS : []}
         />
       }
-      reportView={<ReportPanel />}
+      reportView={
+        <ReportPanel
+          onReportsChanged={() => {
+            if (mode === 'live') void handlePlanLive()
+          }}
+        />
+      }
       designSystemView={<DesignSystemPreview />}
     />
   )

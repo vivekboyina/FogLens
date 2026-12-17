@@ -1,5 +1,15 @@
-import { CheckCircle2, LocateFixed, Trash2 } from 'lucide-react'
-import { useState } from 'react'
+import { CheckCircle2, LocateFixed, LogOut, RefreshCw, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import {
+  clearSession,
+  isCognitoConfigured,
+  loadSession,
+  signInLocalDev,
+  signInWithCognito,
+  signUpWithCognito,
+  type AuthSession,
+} from '../api/auth'
+import { createReport, deleteReport, listNearbyReports, type ReportDto } from '../api/client'
 import { VisibilityBadge } from './ui/Badge'
 import { StateNotice } from './ui/StateNotice'
 
@@ -20,45 +30,22 @@ const BAND_OPTIONS: { value: VisibilityBand; label: string }[] = [
   { value: 'unknown', label: 'Unknown / Cannot estimate' },
 ]
 
-interface CommunityReportItem {
-  id: string
-  lat: number
-  lon: number
-  band: VisibilityBand
-  ageMinutes: number
-  corroboration: 'single' | 'corroborated'
-  confidence: 'low' | 'moderate'
-  isOwn: boolean
-}
-
-const INITIAL_MOCK_REPORTS: CommunityReportItem[] = [
-  {
-    id: 'mock-rep-1',
-    lat: 28.57,
-    lon: 77.15,
-    band: 'lt100',
-    ageMinutes: 12,
-    corroboration: 'corroborated',
-    confidence: 'moderate',
-    isOwn: false,
-  },
-  {
-    id: 'mock-rep-2',
-    lat: 28.53,
-    lon: 77.11,
-    band: '200to499',
-    ageMinutes: 24,
-    corroboration: 'single',
-    confidence: 'low',
-    isOwn: false,
-  },
-]
-
 function quantize(val: number): number {
   return Math.round(val * 50) / 50
 }
 
-export function ReportPanel() {
+export function ReportPanel({
+  onReportsChanged,
+}: {
+  onReportsChanged?: () => void
+}) {
+  const [session, setSession] = useState<AuthSession | null>(() => loadSession())
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin')
+  const [authError, setAuthError] = useState<string | null>(null)
+  const [authInfo, setAuthInfo] = useState<string | null>(null)
+
   const [lat, setLat] = useState<number>(28.61)
   const [lon, setLon] = useState<number>(77.21)
   const [accuracyM, setAccuracyM] = useState<number | null>(25)
@@ -66,10 +53,67 @@ export function ReportPanel() {
   const [band, setBand] = useState<VisibilityBand>('200to499')
   const [consent, setConsent] = useState(false)
   const [stationaryOrPassenger, setStationaryOrPassenger] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [submitError, setSubmitError] = useState<string | null>(null)
   const [submittedMsg, setSubmittedMsg] = useState<string | null>(null)
-  const [reports, setReports] = useState<CommunityReportItem[]>(INITIAL_MOCK_REPORTS)
 
-  const canSubmit = consent && stationaryOrPassenger
+  const [reports, setReports] = useState<ReportDto[]>([])
+  const [ownIds, setOwnIds] = useState<Set<string>>(new Set())
+  const [loadingReports, setLoadingReports] = useState(false)
+  const [reportsError, setReportsError] = useState<string | null>(null)
+
+  const canSubmit = Boolean(session) && consent && stationaryOrPassenger && !submitting
+
+  const refreshReports = async (targetLat = lat, targetLon = lon) => {
+    setLoadingReports(true)
+    setReportsError(null)
+    try {
+      const items = await listNearbyReports(targetLat, targetLon)
+      setReports(items)
+    } catch (err) {
+      setReports([])
+      setReportsError(err instanceof Error ? err.message : 'Failed to load nearby reports')
+    } finally {
+      setLoadingReports(false)
+    }
+  }
+
+  useEffect(() => {
+    void refreshReports()
+  }, [])
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setAuthError(null)
+    setAuthInfo(null)
+    try {
+      if (authMode === 'signup') {
+        await signUpWithCognito(email, password)
+        setAuthInfo('Account created. Check your email for verification, then sign in.')
+        setAuthMode('signin')
+      } else {
+        const next = await signInWithCognito(email, password)
+        setSession(next)
+      }
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Authentication failed')
+    }
+  }
+
+  const handleLocalDevSignIn = () => {
+    try {
+      const next = signInLocalDev(email || 'dev@foglens.local')
+      setSession(next)
+      setAuthError(null)
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Local dev sign-in unavailable')
+    }
+  }
+
+  const handleSignOut = () => {
+    clearSession()
+    setSession(null)
+  }
 
   const handleLocate = () => {
     setGeoError(null)
@@ -82,6 +126,7 @@ export function ReportPanel() {
         setLat(pos.coords.latitude)
         setLon(pos.coords.longitude)
         setAccuracyM(Math.round(pos.coords.accuracy))
+        void refreshReports(pos.coords.latitude, pos.coords.longitude)
       },
       () => {
         setGeoError('Location permission denied or unavailable.')
@@ -90,129 +135,236 @@ export function ReportPanel() {
     )
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!canSubmit) return
-    const newItem: CommunityReportItem = {
-      id: `own-${Date.now()}`,
-      lat: quantize(lat),
-      lon: quantize(lon),
-      band,
-      ageMinutes: 0,
-      corroboration: 'single',
-      confidence: 'low',
-      isOwn: true,
+    if (!canSubmit || !session) return
+    setSubmitting(true)
+    setSubmitError(null)
+    setSubmittedMsg(null)
+    try {
+      const created = await createReport(session.idToken, {
+        lat,
+        lon,
+        band,
+        accuracyM,
+        consent,
+        stationaryOrPassenger,
+      })
+      setOwnIds((prev) => new Set(prev).add(created.id))
+      setSubmittedMsg('Report submitted to FogLens API.')
+      await refreshReports()
+      onReportsChanged?.()
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Failed to submit report')
+    } finally {
+      setSubmitting(false)
     }
-    setReports([newItem, ...reports])
-    setSubmittedMsg('Simulated report added to nearby observations.')
   }
 
-  const handleDelete = (id: string) => {
-    setReports(reports.filter((r) => r.id !== id))
+  const handleDelete = async (id: string) => {
+    if (!session) return
+    try {
+      await deleteReport(session.idToken, id)
+      setReports((prev) => prev.filter((r) => r.id !== id))
+      onReportsChanged?.()
+    } catch (err) {
+      setReportsError(err instanceof Error ? err.message : 'Failed to delete report')
+    }
   }
 
   return (
     <div className="mx-auto grid max-w-4xl gap-6 md:grid-cols-2">
-      <form
-        onSubmit={handleSubmit}
-        className="space-y-4 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
-      >
-        <div className="rounded border border-[var(--vis-reduced)]/40 bg-[var(--vis-reduced)]/10 px-2.5 py-1.5 text-[11px] text-[var(--text-primary)]">
-          <span className="font-semibold">Simulated Demo Mode:</span>{' '}
-          Reports are stored locally in memory only.
-        </div>
+      <div className="space-y-4">
+        {/* Auth Card */}
+        <section className="space-y-3 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+          {session ? (
+            <div className="flex items-center justify-between text-xs">
+              <div>
+                <p className="font-medium text-[var(--text-primary)]">
+                  Signed in as {session.email}
+                </p>
+                {session.isLocalDev && (
+                  <p className="text-[11px] text-[var(--vis-reduced)]">
+                    Local development session only
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+              >
+                <LogOut className="h-3 w-3" aria-hidden="true" />
+                Sign out
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleAuthSubmit} className="space-y-2.5 text-xs">
+              <div className="flex items-center justify-between">
+                <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
+                  {authMode === 'signin' ? 'Sign in to Report' : 'Create Reporter Account'}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setAuthMode(authMode === 'signin' ? 'signup' : 'signin')}
+                  className="text-[11px] text-[var(--accent-mint)] hover:underline"
+                >
+                  {authMode === 'signin' ? 'Need an account?' : 'Have an account?'}
+                </button>
+              </div>
+              <input
+                type="email"
+                required
+                placeholder="Email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5"
+              />
+              <input
+                type="password"
+                required
+                placeholder="Password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5"
+              />
+              {authError && <StateNotice kind="permission-denied" message={authError} />}
+              {authInfo && <p className="text-[11px] text-[var(--vis-clear)]">{authInfo}</p>}
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={!isCognitoConfigured()}
+                  className="flex-1 rounded bg-[var(--accent-mint)] px-3 py-1.5 font-semibold text-white disabled:opacity-40"
+                >
+                  {authMode === 'signin' ? 'Sign In' : 'Sign Up'}
+                </button>
+                {import.meta.env.DEV && !isCognitoConfigured() && (
+                  <button
+                    type="button"
+                    onClick={handleLocalDevSignIn}
+                    className="rounded border border-[var(--border-hairline)] px-2.5 py-1.5 text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                  >
+                    Local Dev Sign-In
+                  </button>
+                )}
+              </div>
+            </form>
+          )}
+        </section>
 
+        {/* Report Form */}
+        <form
+          onSubmit={handleSubmit}
+          className="space-y-4 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
+        >
+          <div className="flex items-center justify-between">
+            <h1 className="font-display text-base font-semibold text-[var(--text-primary)]">
+              Submit Visibility Report
+            </h1>
+            <button
+              type="button"
+              onClick={handleLocate}
+              className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]"
+            >
+              <LocateFixed className="h-3.5 w-3.5 text-[var(--accent-mint)]" aria-hidden="true" />
+              <span>Use GPS</span>
+            </button>
+          </div>
+
+          {geoError && <StateNotice kind="permission-denied" message={geoError} />}
+
+          <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-xs tabular-nums">
+            <p className="font-medium text-[var(--text-primary)]">
+              Approximate Cell Preview: {quantize(lat).toFixed(2)}, {quantize(lon).toFixed(2)}
+            </p>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              GPS accuracy: {accuracyM !== null ? `±${accuracyM} m` : 'Unknown'} (exact coordinates are never stored)
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="vis-band" className="block text-xs font-medium text-[var(--text-primary)]">
+              Estimated Visibility
+            </label>
+            <select
+              id="vis-band"
+              value={band}
+              onChange={(e) => setBand(e.target.value as VisibilityBand)}
+              className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+            >
+              {BAND_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-2 text-xs">
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={stationaryOrPassenger}
+                onChange={(e) => setStationaryOrPassenger(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span className="text-[var(--text-primary)]">
+                I confirm I am stationary or a passenger (not operating a vehicle).
+              </span>
+            </label>
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span className="text-[var(--text-primary)]">
+                I consent to sharing my approximate cell location for 24 hours.
+              </span>
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            disabled={!canSubmit}
+            className="w-full rounded bg-[var(--accent-mint)] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {submitting ? 'Submitting...' : 'Submit Observation'}
+          </button>
+
+          {submitError && <StateNotice kind="unavailable" message={submitError} />}
+          {submittedMsg && (
+            <p className="flex items-center gap-1.5 text-xs text-[var(--vis-clear)]">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{submittedMsg}</span>
+            </p>
+          )}
+        </form>
+      </div>
+
+      {/* Nearby Observations */}
+      <section className="space-y-3">
         <div className="flex items-center justify-between">
-          <h1 className="font-display text-base font-semibold text-[var(--text-primary)]">
-            Submit Visibility Report
-          </h1>
+          <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
+            Nearby Community Observations
+          </h2>
           <button
             type="button"
-            onClick={handleLocate}
-            className="inline-flex items-center gap-1.5 rounded border border-[var(--border-hairline)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-canvas)]"
+            onClick={() => void refreshReports()}
+            className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
-            <LocateFixed className="h-3.5 w-3.5 text-[var(--accent-mint)]" aria-hidden="true" />
-            <span>Use GPS</span>
+            <RefreshCw className={`h-3.5 w-3.5 ${loadingReports ? 'animate-spin' : ''}`} />
+            Refresh
           </button>
         </div>
 
-        {geoError && <StateNotice kind="permission-denied" message={geoError} />}
-
-        <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-xs tabular-nums">
-          <p className="font-medium text-[var(--text-primary)]">
-            Approximate Cell Preview: {quantize(lat).toFixed(2)}, {quantize(lon).toFixed(2)}
-          </p>
-          <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-            GPS accuracy: {accuracyM !== null ? `±${accuracyM} m` : 'Unknown'} (exact coordinates are never stored)
-          </p>
-        </div>
-
-        <div className="space-y-1.5">
-          <label
-            htmlFor="vis-band"
-            className="block text-xs font-medium text-[var(--text-primary)]"
-          >
-            Estimated Visibility
-          </label>
-          <select
-            id="vis-band"
-            value={band}
-            onChange={(e) => setBand(e.target.value as VisibilityBand)}
-            className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
-          >
-            {BAND_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="space-y-2 text-xs">
-          <label className="flex items-start gap-2">
-            <input
-              type="checkbox"
-              checked={stationaryOrPassenger}
-              onChange={(e) => setStationaryOrPassenger(e.target.checked)}
-              className="mt-0.5"
-            />
-            <span className="text-[var(--text-primary)]">
-              I confirm I am stationary or a passenger (not operating a vehicle).
-            </span>
-          </label>
-          <label className="flex items-start gap-2">
-            <input
-              type="checkbox"
-              checked={consent}
-              onChange={(e) => setConsent(e.target.checked)}
-              className="mt-0.5"
-            />
-            <span className="text-[var(--text-primary)]">
-              I consent to sharing my approximate cell location for 24 hours.
-            </span>
-          </label>
-        </div>
-
-        <button
-          type="submit"
-          disabled={!canSubmit}
-          className="w-full rounded bg-[var(--accent-mint)] px-3 py-2 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          Submit Observation
-        </button>
-
-        {submittedMsg && (
-          <p className="flex items-center gap-1.5 text-xs text-[var(--vis-clear)]">
-            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{submittedMsg}</span>
-          </p>
+        {loadingReports && <StateNotice kind="loading" message="Loading nearby reports..." />}
+        {reportsError && <StateNotice kind="unavailable" message={reportsError} />}
+        {!loadingReports && !reportsError && reports.length === 0 && (
+          <StateNotice kind="empty" message="No recent community reports in nearby cells." />
         )}
-      </form>
 
-      <section className="space-y-3">
-        <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-          Nearby Community Observations
-        </h2>
         <div className="space-y-2">
           {reports.map((rep) => (
             <div
@@ -226,17 +378,17 @@ export function ReportPanel() {
                     label={rep.band}
                   />
                   <span className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                    {rep.ageMinutes === 0 ? 'Just now' : `${rep.ageMinutes}m ago`}
+                    {new Date(rep.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>
                 <p className="text-[11px] text-[var(--text-secondary)] tabular-nums">
-                  Cell {rep.lat.toFixed(2)}, {rep.lon.toFixed(2)} &middot; {rep.corroboration} ({rep.confidence} confidence)
+                  Cell {rep.lat.toFixed(2)}, {rep.lon.toFixed(2)}
                 </p>
               </div>
-              {rep.isOwn && (
+              {ownIds.has(rep.id) && session && (
                 <button
                   type="button"
-                  onClick={() => handleDelete(rep.id)}
+                  onClick={() => void handleDelete(rep.id)}
                   aria-label="Delete your report"
                   className="rounded p-1.5 text-[var(--text-secondary)] hover:text-[var(--vis-low)]"
                 >
@@ -250,4 +402,3 @@ export function ReportPanel() {
     </div>
   )
 }
-
