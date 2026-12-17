@@ -1,0 +1,9 @@
+# Architecture
+Browser -> API Gateway HTTP API -> Python Lambda handlers -> DynamoDB.
+Cognito JWT authorizer on report writes/deletes; derive sub from verified claims. Public plan and report list endpoints are throttled. Lambda calls fixed allowlisted OSRM/Open-Meteo hosts with bounded timeouts, short cache, response validation and no arbitrary outbound URL. Amplify serves static frontend. AWS SAM defines table TTL, least-privilege IAM, routes, authorizer and CORS; no deployment before approval.
+
+Planner: fetch one route; sample up to 12 approximately evenly spaced route points including endpoints, with interpolated travel time; request hourly visibility forecasts in UTC (batch coordinates where supported), interpolate between valid adjacent forecast hours, compare 3 departure times. Include actual forecast timestamps, coverage and source. If no provider response, return explicit unavailable/partial rather than demo. Public OSRM demo is for reasonable noncommercial use; cache and limit requests. Open-Meteo forecast is not road sensor data. Map tiles retain attribution and obey usage policy. Links: https://open-meteo.com/en/docs ; https://github.com/Project-OSRM/osrm-backend/wiki/Demo-server ; https://operations.osmfoundation.org/policies/tiles/ .
+
+Observation engine: approximate spatial cells (e.g. 0.02-degree grid; not a road segment identifier), nearby report matches only, UTC timestamps, read-time freshness filtering even when TTL deletion lags. No automatic extrapolation from distant cells. Reports only inform present conditions, not future weather. Keep source provenance distinct. Use local deterministic fixtures for tests and a separate labelled demo mode.
+
+Cost controls: bounded inputs, request limits, cache, low API throttles, DynamoDB on-demand, budget alert before deployment (not a hard cap), cleanup instructions. No secrets in repo.

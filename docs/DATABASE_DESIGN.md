@@ -1,0 +1,5 @@
+# DynamoDB design
+One table, PK/SK strings, TTL attribute expiresAt (epoch seconds). Use UTC ISO times; store numerical values as Decimal where needed.
+- Report: PK=CELL#<latIndex>#<lonIndex>, SK=REPORT#<serverTimestamp>#<uuid>; fields reportId, ownerSub (private), approximate cell center, band, createdAt, expiresAt (24h). Read only reports <=60 min old. Conditional create rate-limit key PK=USER#<sub>, SK=LIMIT#<cell>#<10minBucket> with TTL; transact with report and owner lookup PK=USER#<sub>, SK=REPORT#<id> -> cell PK/SK; owner delete transaction removes report and lookup. Store no exact location or names.
+- Cache: PK=CACHE#<normalized query hash>, SK=DATA; value bounded provider response, fetchedAt, expiresAt. Read-time expiration, short TTL (route 15min, weather 10min). No persistent journey history or exact report coordinates.
+- Report list bounded to nearby cells and capped items; no full table scan. Bound route region and queries; limit report rate globally through API throttling. Repository interface with deterministic test double. Never return ownerSub in public DTO.
