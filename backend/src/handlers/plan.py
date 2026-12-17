@@ -4,12 +4,9 @@ from typing import Any
 from src.common.http import error_response, json_response, parse_json_body
 from src.common.validation import Coordinate, ProviderError, ValidationError, validate_coordinate
 from src.repositories.reports_repo import ReportRecord, ReportsRepository, get_reports_repository
-from src.services.intelligence import detect_discrepancy, summarize_segment_observations
-from src.services.open_meteo import fetch_visibility_forecasts, interpolate_visibility
+from src.services.open_meteo import fetch_visibility_forecasts
+from src.services.optimizer import evaluate_departure_windows
 from src.services.osrm import fetch_route, sample_route_points
-
-WINDOW_OFFSETS_MINUTES = (0, 60, 120)
-LOW_VISIBILITY_THRESHOLD_M = 500.0
 
 
 def _parse_departure(raw: Any) -> datetime:
@@ -52,7 +49,6 @@ def plan_handler(
     except ProviderError as exc:
         return error_response(503, "PROVIDER_UNAVAILABLE", exc.message)
 
-    seg_duration_min = (route.duration_seconds / 60.0) / max(1, len(sampled))
     now_utc = datetime.now(timezone.utc)
     nearby_reports: list[ReportRecord] = []
     try:
@@ -63,65 +59,14 @@ def plan_handler(
         # Forecast-only operation when reports repository is unavailable
         nearby_reports = []
 
-    windows: list[dict[str, Any]] = []
-
-    for offset_min in WINDOW_OFFSETS_MINUTES:
-        win_dep = departure_utc + timedelta(minutes=offset_min)
-        segments: list[dict[str, Any]] = []
-        valid_count = 0
-        min_vis: float | None = None
-        low_vis_minutes = 0.0
-
-        for pt, fc in zip(sampled, forecasts):
-            passage_at = win_dep + timedelta(seconds=pt.elapsed_seconds)
-            vis_m, status = interpolate_visibility(fc, passage_at)
-            if vis_m is not None:
-                valid_count += 1
-                min_vis = vis_m if min_vis is None else min(min_vis, vis_m)
-                if vis_m < LOW_VISIBILITY_THRESHOLD_M:
-                    low_vis_minutes += seg_duration_min
-
-            obs_summary = None
-            discrepancy = None
-            if offset_min == 0:
-                obs_summary = summarize_segment_observations(
-                    Coordinate(pt.lat, pt.lon),
-                    nearby_reports,
-                    now=now_utc,
-                )
-                discrepancy = detect_discrepancy(vis_m, obs_summary)
-
-            segments.append(
-                {
-                    "lat": pt.lat,
-                    "lon": pt.lon,
-                    "passageAt": passage_at.isoformat(),
-                    "forecastVisibilityM": vis_m,
-                    "forecastStatus": status,
-                    "observationSummary": obs_summary,
-                    "discrepancy": discrepancy,
-                }
-            )
-
-        coverage = valid_count / len(sampled) if sampled else 0.0
-        windows.append(
-            {
-                "departureAt": win_dep.isoformat(),
-                "coverage": round(coverage, 3),
-                "minimumForecastVisibilityM": min_vis,
-                "lowVisibilityExposureMinutes": round(low_vis_minutes, 1),
-                "segments": segments,
-            }
-        )
-
-    eligible = [w for w in windows if w["coverage"] >= 0.8]
-    recommendation = None
-    if eligible:
-        best = min(eligible, key=lambda w: (w["lowVisibilityExposureMinutes"], w["departureAt"]))
-        recommendation = {
-            "departureAt": best["departureAt"],
-            "reason": "Lowest modelled low-visibility exposure among windows with >=80% coverage (advisory only).",
-        }
+    windows, recommendation = evaluate_departure_windows(
+        route=route,
+        sampled=sampled,
+        forecasts=forecasts,
+        departure_utc=departure_utc,
+        nearby_reports=nearby_reports,
+        now_utc=now_utc,
+    )
 
     return json_response(
         200,
