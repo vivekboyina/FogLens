@@ -1,47 +1,76 @@
 import { useState } from 'react'
 import { AppShell, type AppView } from './components/AppShell'
 import { DesignSystemPreview } from './components/DesignSystemPreview'
-import { StateNotice } from './components/ui/StateNotice'
+import { PlannerMap, type PickTarget } from './components/PlannerMap'
+import { PlannerSidebar } from './components/PlannerSidebar'
+import {
+  DEMO_OBSERVATIONS,
+  DEMO_PRESETS,
+  DEMO_WINDOWS,
+  type RouteSegment,
+} from './data/mockJourney'
 
 export function App() {
   const [view, setView] = useState<AppView>('planner')
-
-  const sidebar = (
-    <div className="space-y-4">
-      <div>
-        <h1 className="font-display text-base font-semibold text-[var(--text-primary)]">
-          Departure Visibility
-        </h1>
-        <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-          Compare modelled low-visibility exposure across 0, +60, and +120 min windows.
-        </p>
-      </div>
-      <StateNotice
-        kind="empty"
-        message="Map & API integration pending. Switch to Design System to inspect tokens and states."
-      />
-    </div>
+  const [origin, setOrigin] = useState<[number, number]>([
+    DEMO_PRESETS.origin.lat,
+    DEMO_PRESETS.origin.lon,
+  ])
+  const [destination, setDestination] = useState<[number, number]>([
+    DEMO_PRESETS.destination.lat,
+    DEMO_PRESETS.destination.lon,
+  ])
+  const [pickTarget, setPickTarget] = useState<PickTarget>(null)
+  const [departureDateTime, setDepartureDateTime] = useState('2026-12-17T07:00')
+  const [selectedOffset, setSelectedOffset] = useState<0 | 60 | 120>(0)
+  const activeWindow =
+    DEMO_WINDOWS.find((w) => w.offsetMinutes === selectedOffset) ?? DEMO_WINDOWS[0]
+  const [selectedSegment, setSelectedSegment] = useState<RouteSegment | null>(
+    activeWindow.segments[1] ?? null,
   )
 
-  const mapCanvas = (
-    <div className="flex h-full w-full items-center justify-center bg-[var(--bg-canvas)] p-6 text-center">
-      <div className="max-w-sm space-y-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5">
-        <p className="font-display text-sm font-semibold text-[var(--text-primary)]">
-          Map Canvas Placeholder
-        </p>
-        <p className="text-xs text-[var(--text-secondary)]">
-          Leaflet / OpenStreetMap route and observation layers will render here.
-        </p>
-      </div>
-    </div>
-  )
+  const handlePickCoordinate = (lat: number, lon: number) => {
+    if (pickTarget === 'origin') setOrigin([lat, lon])
+    if (pickTarget === 'destination') setDestination([lat, lon])
+    setPickTarget(null)
+  }
+
+  const handleSelectOffset = (offset: 0 | 60 | 120) => {
+    setSelectedOffset(offset)
+    const nextWin = DEMO_WINDOWS.find((w) => w.offsetMinutes === offset)
+    setSelectedSegment(nextWin?.segments[0] ?? null)
+  }
 
   return (
     <AppShell
       view={view}
       onViewChange={setView}
-      sidebar={sidebar}
-      mapCanvas={mapCanvas}
+      sidebar={
+        <PlannerSidebar
+          origin={origin}
+          destination={destination}
+          pickTarget={pickTarget}
+          onSetPickTarget={setPickTarget}
+          departureDateTime={departureDateTime}
+          onDepartureChange={setDepartureDateTime}
+          windows={DEMO_WINDOWS}
+          selectedOffset={selectedOffset}
+          onSelectOffset={handleSelectOffset}
+          selectedSegment={selectedSegment}
+        />
+      }
+      mapCanvas={
+        <PlannerMap
+          origin={origin}
+          destination={destination}
+          pickTarget={pickTarget}
+          onPickCoordinate={handlePickCoordinate}
+          segments={activeWindow.segments}
+          selectedSegmentId={selectedSegment?.id ?? null}
+          onSelectSegment={setSelectedSegment}
+          observations={selectedOffset === 0 ? DEMO_OBSERVATIONS : []}
+        />
+      }
       designSystemView={<DesignSystemPreview />}
     />
   )
