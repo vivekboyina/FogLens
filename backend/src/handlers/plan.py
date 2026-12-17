@@ -3,6 +3,8 @@ from typing import Any
 
 from src.common.http import error_response, json_response, parse_json_body
 from src.common.validation import Coordinate, ProviderError, ValidationError, validate_coordinate
+from src.repositories.reports_repo import ReportRecord, ReportsRepository, get_reports_repository
+from src.services.intelligence import detect_discrepancy, summarize_segment_observations
 from src.services.open_meteo import fetch_visibility_forecasts, interpolate_visibility
 from src.services.osrm import fetch_route, sample_route_points
 
@@ -25,7 +27,11 @@ def _parse_departure(raw: Any) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
-def plan_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
+def plan_handler(
+    event: dict[str, Any],
+    context: Any,
+    repo: ReportsRepository | None = None,
+) -> dict[str, Any]:
     """Handle POST /api/v1/plan."""
     try:
         body = parse_json_body(event)
@@ -47,6 +53,16 @@ def plan_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         return error_response(503, "PROVIDER_UNAVAILABLE", exc.message)
 
     seg_duration_min = (route.duration_seconds / 60.0) / max(1, len(sampled))
+    now_utc = datetime.now(timezone.utc)
+    nearby_reports: list[ReportRecord] = []
+    try:
+        active_repo = repo or get_reports_repository()
+        for pt in sampled:
+            nearby_reports.extend(active_repo.list_nearby_reports(pt.lat, pt.lon, now=now_utc))
+    except Exception:
+        # Forecast-only operation when reports repository is unavailable
+        nearby_reports = []
+
     windows: list[dict[str, Any]] = []
 
     for offset_min in WINDOW_OFFSETS_MINUTES:
@@ -64,6 +80,17 @@ def plan_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                 min_vis = vis_m if min_vis is None else min(min_vis, vis_m)
                 if vis_m < LOW_VISIBILITY_THRESHOLD_M:
                     low_vis_minutes += seg_duration_min
+
+            obs_summary = None
+            discrepancy = None
+            if offset_min == 0:
+                obs_summary = summarize_segment_observations(
+                    Coordinate(pt.lat, pt.lon),
+                    nearby_reports,
+                    now=now_utc,
+                )
+                discrepancy = detect_discrepancy(vis_m, obs_summary)
+
             segments.append(
                 {
                     "lat": pt.lat,
@@ -71,8 +98,8 @@ def plan_handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
                     "passageAt": passage_at.isoformat(),
                     "forecastVisibilityM": vis_m,
                     "forecastStatus": status,
-                    "observationSummary": None,
-                    "discrepancy": None,
+                    "observationSummary": obs_summary,
+                    "discrepancy": discrepancy,
                 }
             )
 
