@@ -132,6 +132,7 @@ Resources:
     Properties:
       CodeUri: .
       Handler: src.handlers.reports.create_report_handler
+      Timeout: 30
       PermissionsBoundary: !Ref PermissionsBoundaryArn
       Policies:
         - DynamoDBCrudPolicy:
