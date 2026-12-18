@@ -1,5 +1,5 @@
 import { CheckCircle2, LocateFixed, LogOut, RefreshCw, Trash2 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import {
   clearSession,
   confirmSignUpWithCognito,
@@ -12,6 +12,7 @@ import {
   type AuthSession,
 } from '../api/auth'
 import { createReport, deleteReport, listNearbyReports, type ReportDto } from '../api/client'
+import { PlaceSearch } from './PlaceSearch'
 import { VisibilityBadge } from './ui/Badge'
 import { StateNotice } from './ui/StateNotice'
 
@@ -53,6 +54,8 @@ export function ReportPanel({
   const [lat, setLat] = useState<number>(28.61)
   const [lon, setLon] = useState<number>(77.21)
   const [accuracyM, setAccuracyM] = useState<number | null>(25)
+  const [locationSelected, setLocationSelected] = useState(false)
+  const [locationLabel, setLocationLabel] = useState<string | null>(null)
   const [geoError, setGeoError] = useState<string | null>(null)
   const [band, setBand] = useState<VisibilityBand>('200to499')
   const [consent, setConsent] = useState(false)
@@ -66,7 +69,7 @@ export function ReportPanel({
   const [loadingReports, setLoadingReports] = useState(false)
   const [reportsError, setReportsError] = useState<string | null>(null)
 
-  const canSubmit = Boolean(session) && consent && stationaryOrPassenger && !submitting
+  const canSubmit = Boolean(session) && locationSelected && consent && stationaryOrPassenger && !submitting
 
   const refreshReports = async (targetLat = lat, targetLon = lon) => {
     setLoadingReports(true)
@@ -81,10 +84,6 @@ export function ReportPanel({
       setLoadingReports(false)
     }
   }
-
-  useEffect(() => {
-    void refreshReports()
-  }, [])
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -144,7 +143,7 @@ export function ReportPanel({
   const handleLocate = () => {
     setGeoError(null)
     if (!navigator.geolocation) {
-      setGeoError('Browser geolocation is unavailable; using approximate preset.')
+      setGeoError('Browser geolocation is unavailable. Search for your current place instead.')
       return
     }
     navigator.geolocation.getCurrentPosition(
@@ -152,10 +151,13 @@ export function ReportPanel({
         setLat(pos.coords.latitude)
         setLon(pos.coords.longitude)
         setAccuracyM(Math.round(pos.coords.accuracy))
+        setLocationSelected(true)
+        setLocationLabel('GPS location')
+        setGeoError(null)
         void refreshReports(pos.coords.latitude, pos.coords.longitude)
       },
       () => {
-        setGeoError('Location permission denied or unavailable.')
+        setGeoError('Location permission denied or unavailable. Search for your current place instead.')
       },
       { enableHighAccuracy: false, timeout: 5000 },
     )
@@ -302,6 +304,21 @@ export function ReportPanel({
         </section>
 
         {/* Report Form */}
+        <section className="space-y-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4">
+          <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">Choose report location</h2>
+          <p className="text-[11px] text-[var(--text-secondary)]">
+            If GPS is unavailable, search for a place near where you actually are. Place search uses an approximate map location, not your exact position.
+          </p>
+          <PlaceSearch label="report location" onSelect={(place) => {
+            setLat(place.lat)
+            setLon(place.lon)
+            setAccuracyM(null)
+            setLocationSelected(true)
+            setLocationLabel(place.name)
+            setGeoError(null)
+            void refreshReports(place.lat, place.lon)
+          }} />
+        </section>
         <form
           onSubmit={handleSubmit}
           className="space-y-4 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4"
@@ -324,11 +341,15 @@ export function ReportPanel({
 
           <div className="rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2.5 text-xs tabular-nums">
             <p className="font-medium text-[var(--text-primary)]">
-              Approximate Cell Preview: {quantize(lat).toFixed(2)}, {quantize(lon).toFixed(2)}
+              {locationSelected
+                ? `Approximate Cell Preview: ${quantize(lat).toFixed(2)}, ${quantize(lon).toFixed(2)}`
+                : 'Select your current location with GPS or place search before submitting.'}
             </p>
-            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
-              GPS accuracy: {accuracyM !== null ? `±${accuracyM} m` : 'Unknown'} (exact coordinates are never stored)
-            </p>
+            {locationSelected && (
+              <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                {locationLabel} · {accuracyM !== null ? `GPS accuracy: ±${accuracyM} m` : 'Manual place: accuracy unknown'} · Report stored at approximate cell location
+              </p>
+            )}
           </div>
 
           <div className="space-y-1.5">
@@ -401,7 +422,8 @@ export function ReportPanel({
           <button
             type="button"
             onClick={() => void refreshReports()}
-            className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+            disabled={!locationSelected}
+            className="inline-flex items-center gap-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${loadingReports ? 'animate-spin' : ''}`} />
             Refresh
@@ -410,7 +432,8 @@ export function ReportPanel({
 
         {loadingReports && <StateNotice kind="loading" message="Loading nearby reports..." />}
         {reportsError && <StateNotice kind="unavailable" message={reportsError} />}
-        {!loadingReports && !reportsError && reports.length === 0 && (
+        {!locationSelected && <StateNotice kind="empty" message="Choose your current location to see nearby reports." />}
+        {locationSelected && !loadingReports && !reportsError && reports.length === 0 && (
           <StateNotice kind="empty" message="No recent community reports in nearby cells." />
         )}
 
