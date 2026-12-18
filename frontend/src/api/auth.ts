@@ -89,6 +89,23 @@ export async function signUpWithCognito(email: string, password: string): Promis
   })
 }
 
+export async function confirmSignUpWithCognito(email: string, code: string): Promise<void> {
+  if (!isCognitoConfigured()) throw new Error('Cognito is not configured')
+  await cognitoRequest('ConfirmSignUp', {
+    ClientId: CLIENT_ID,
+    Username: email.trim(),
+    ConfirmationCode: code.trim(),
+  })
+}
+
+export async function resendConfirmationCode(email: string): Promise<void> {
+  if (!isCognitoConfigured()) throw new Error('Cognito is not configured')
+  await cognitoRequest('ResendConfirmationCode', {
+    ClientId: CLIENT_ID,
+    Username: email.trim(),
+  })
+}
+
 export function signInLocalDev(email: string): AuthSession {
   if (!import.meta.env.DEV) {
     throw new Error('Local mock auth is only allowed in development mode')

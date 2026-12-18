@@ -2,8 +2,10 @@ import { CheckCircle2, LocateFixed, LogOut, RefreshCw, Trash2 } from 'lucide-rea
 import { useEffect, useState } from 'react'
 import {
   clearSession,
+  confirmSignUpWithCognito,
   isCognitoConfigured,
   loadSession,
+  resendConfirmationCode,
   signInLocalDev,
   signInWithCognito,
   signUpWithCognito,
@@ -42,7 +44,9 @@ export function ReportPanel({
   const [session, setSession] = useState<AuthSession | null>(() => loadSession())
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin')
+  const [authMode, setAuthMode] = useState<'signin' | 'signup' | 'confirm'>('signin')
+  const [confirmationCode, setConfirmationCode] = useState('')
+  const [authBusy, setAuthBusy] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const [authInfo, setAuthInfo] = useState<string | null>(null)
 
@@ -86,17 +90,39 @@ export function ReportPanel({
     e.preventDefault()
     setAuthError(null)
     setAuthInfo(null)
+    setAuthBusy(true)
     try {
       if (authMode === 'signup') {
         await signUpWithCognito(email, password)
-        setAuthInfo('Account created. Check your email for verification, then sign in.')
+        setAuthInfo('Enter the verification code sent to your email.')
+        setAuthMode('confirm')
+      } else if (authMode === 'confirm') {
+        await confirmSignUpWithCognito(email, confirmationCode)
+        setConfirmationCode('')
         setAuthMode('signin')
+        setAuthInfo('Email confirmed. Sign in with your password.')
       } else {
         const next = await signInWithCognito(email, password)
         setSession(next)
       }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Authentication failed')
+    } finally {
+      setAuthBusy(false)
+    }
+  }
+
+  const handleResendCode = async () => {
+    setAuthError(null)
+    setAuthInfo(null)
+    setAuthBusy(true)
+    try {
+      await resendConfirmationCode(email)
+      setAuthInfo('A new verification code was sent to your email.')
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Could not resend code')
+    } finally {
+      setAuthBusy(false)
     }
   }
 
@@ -202,14 +228,14 @@ export function ReportPanel({
             <form onSubmit={handleAuthSubmit} className="space-y-2.5 text-xs">
               <div className="flex items-center justify-between">
                 <h2 className="font-display text-sm font-semibold text-[var(--text-primary)]">
-                  {authMode === 'signin' ? 'Sign in to Report' : 'Create Reporter Account'}
+                  {authMode === 'signin' ? 'Sign in to Report' : authMode === 'signup' ? 'Create Reporter Account' : 'Confirm Your Email'}
                 </h2>
                 <button
                   type="button"
-                  onClick={() => setAuthMode(authMode === 'signin' ? 'signup' : 'signin')}
+                  onClick={() => { setAuthMode(authMode === 'signin' ? 'signup' : 'signin'); setAuthError(null); setAuthInfo(null) }}
                   className="text-[11px] text-[var(--accent-mint)] hover:underline"
                 >
-                  {authMode === 'signin' ? 'Need an account?' : 'Have an account?'}
+                  {authMode === 'signin' ? 'Need an account?' : 'Back to sign in'}
                 </button>
               </div>
               <input
@@ -220,23 +246,37 @@ export function ReportPanel({
                 onChange={(e) => setEmail(e.target.value)}
                 className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5"
               />
-              <input
-                type="password"
-                required
-                placeholder="Password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5"
-              />
+              {authMode === 'confirm' ? (
+                <input
+                  type="text"
+                  required
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
+                  placeholder="Email verification code"
+                  aria-label="Email verification code"
+                  value={confirmationCode}
+                  onChange={(e) => setConfirmationCode(e.target.value)}
+                  className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5"
+                />
+              ) : (
+                <input
+                  type="password"
+                  required
+                  placeholder="Password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5"
+                />
+              )}
               {authError && <StateNotice kind="permission-denied" message={authError} />}
               {authInfo && <p className="text-[11px] text-[var(--vis-clear)]">{authInfo}</p>}
               <div className="flex gap-2">
                 <button
                   type="submit"
-                  disabled={!isCognitoConfigured()}
+                  disabled={!isCognitoConfigured() || authBusy}
                   className="flex-1 rounded bg-[var(--accent-mint)] px-3 py-1.5 font-semibold text-white disabled:opacity-40"
                 >
-                  {authMode === 'signin' ? 'Sign In' : 'Sign Up'}
+                  {authBusy ? 'Please wait…' : authMode === 'signin' ? 'Sign In' : authMode === 'signup' ? 'Sign Up' : 'Confirm Email'}
                 </button>
                 {import.meta.env.DEV && !isCognitoConfigured() && (
                   <button
@@ -248,6 +288,15 @@ export function ReportPanel({
                   </button>
                 )}
               </div>
+              {authMode === 'confirm' ? (
+                <button type="button" disabled={authBusy || !email.trim()} onClick={() => void handleResendCode()} className="text-[11px] text-[var(--accent-mint)] hover:underline disabled:opacity-40">
+                  Resend code
+                </button>
+              ) : authMode === 'signin' ? (
+                <button type="button" onClick={() => { setAuthMode('confirm'); setAuthError(null); setAuthInfo(null) }} className="text-[11px] text-[var(--accent-mint)] hover:underline">
+                  Have a verification code?
+                </button>
+              ) : null}
             </form>
           )}
         </section>
