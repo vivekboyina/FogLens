@@ -1,6 +1,6 @@
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ObservationMarker, RouteSegment } from '../data/mockJourney'
 
 export type PickTarget = 'origin' | 'destination' | null
@@ -17,6 +17,7 @@ export function PlannerMap({
   destination,
   pickTarget,
   onPickCoordinate,
+  routeGeometry,
   segments,
   selectedSegmentId,
   onSelectSegment,
@@ -26,6 +27,7 @@ export function PlannerMap({
   destination: [number, number]
   pickTarget: PickTarget
   onPickCoordinate: (lat: number, lon: number) => void
+  routeGeometry: [number, number][]
   segments: RouteSegment[]
   selectedSegmentId: string | null
   onSelectSegment: (seg: RouteSegment) => void
@@ -36,6 +38,8 @@ export function PlannerMap({
   const layerGroupRef = useRef<L.LayerGroup | null>(null)
   const pickRef = useRef<PickTarget>(pickTarget)
   const onPickRef = useRef(onPickCoordinate)
+  const lastFitKeyRef = useRef<string>('')
+  const [tileError, setTileError] = useState(false)
 
   pickRef.current = pickTarget
   onPickRef.current = onPickCoordinate
@@ -49,10 +53,17 @@ export function PlannerMap({
       zoomControl: true,
     })
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const tileLayer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
       attribution: '&copy; OpenStreetMap contributors',
       maxZoom: 18,
-    }).addTo(map)
+    })
+    tileLayer.on('tileerror', () => setTileError(true))
+    tileLayer.on('tileload', () => setTileError(false))
+    tileLayer.addTo(map)
+
+    const resizeObserver = new ResizeObserver(() => map.invalidateSize())
+    resizeObserver.observe(containerRef.current)
+    requestAnimationFrame(() => map.invalidateSize())
 
     const group = L.layerGroup().addTo(map)
     map.on('click', (e: L.LeafletMouseEvent) => {
@@ -65,24 +76,55 @@ export function PlannerMap({
     layerGroupRef.current = group
 
     return () => {
+      resizeObserver.disconnect()
       map.remove()
       mapRef.current = null
       layerGroupRef.current = null
     }
   }, [])
 
+  // Fit bounds only when route geometry changes or (when no route) endpoints change
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map) return
+
+    const hasRoute = routeGeometry.length >= 2
+    const fitKey = hasRoute
+      ? `route:${routeGeometry.length}:${routeGeometry[0][0].toFixed(4)},${routeGeometry[0][1].toFixed(4)}->${routeGeometry[routeGeometry.length - 1][0].toFixed(4)},${routeGeometry[routeGeometry.length - 1][1].toFixed(4)}`
+      : `endpoints:${origin[0].toFixed(4)},${origin[1].toFixed(4)}->${destination[0].toFixed(4)},${destination[1].toFixed(4)}`
+
+    if (fitKey === lastFitKeyRef.current) return
+    lastFitKeyRef.current = fitKey
+
+    const points = hasRoute ? routeGeometry : [origin, destination]
+    const bounds = L.latLngBounds(points)
+    if (bounds.isValid()) {
+      map.invalidateSize({ animate: false })
+      map.fitBounds(bounds, { padding: [36, 36], maxZoom: 14, animate: false })
+    }
+  }, [origin, destination, routeGeometry])
+
   useEffect(() => {
     const group = layerGroupRef.current
     if (!group) return
     group.clearLayers()
 
-    // Route segments
+    // Base road geometry from backend route.geometry (or demo geometry)
+    if (routeGeometry.length >= 2) {
+      L.polyline(routeGeometry, {
+        color: '#476D83',
+        weight: 4,
+        opacity: 0.65,
+      }).addTo(group)
+    }
+
+    // Forecast-colored sampled corridor overlays
     segments.forEach((seg) => {
       const isSelected = seg.id === selectedSegmentId
       const line = L.polyline([seg.from, seg.to], {
         color: segmentColor(seg.forecastVisibilityM),
         weight: isSelected ? 7 : 5,
-        opacity: isSelected ? 1 : 0.85,
+        opacity: isSelected ? 0.95 : 0.7,
         dashArray: seg.forecastStatus === 'missing' ? '6 6' : undefined,
       })
       line.on('click', () => onSelectSegment(seg))
@@ -125,15 +167,23 @@ export function PlannerMap({
         )
         .addTo(group)
     })
-  }, [origin, destination, segments, selectedSegmentId, observations, onSelectSegment])
+  }, [origin, destination, routeGeometry, segments, selectedSegmentId, observations, onSelectSegment])
 
   return (
-    <div className="relative h-full w-full">
+    <div className={`relative h-full w-full bg-[var(--bg-canvas)] ${pickTarget ? 'foglens-picking' : ''}`}>
       <div
         ref={containerRef}
-        className={`h-full w-full ${pickTarget ? 'cursor-crosshair' : ''}`}
+        className="h-full w-full"
         aria-label="Interactive route visibility map"
       />
+      {tileError && (
+        <div
+          role="status"
+          className="pointer-events-none absolute top-3 right-3 z-[400] max-w-xs rounded border border-[var(--vis-reduced)]/40 bg-[var(--bg-surface)]/95 px-2.5 py-1.5 text-[11px] text-[var(--text-primary)] shadow-sm"
+        >
+          OpenStreetMap tiles unavailable; route geometry and visibility segments remain active.
+        </div>
+      )}
       <div className="pointer-events-none absolute bottom-4 left-4 z-[400] rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-3 py-2 text-[11px] shadow-sm">
         <p className="font-medium text-[var(--text-primary)]">Visibility Legend</p>
         <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[var(--text-secondary)]">
@@ -154,4 +204,3 @@ export function PlannerMap({
     </div>
   )
 }
-

@@ -1,6 +1,6 @@
 export interface AuthSession {
   email: string
-  idToken: string
+  accessToken: string
   expiresAt: number // epoch ms
   isLocalDev: boolean
 }
@@ -63,13 +63,13 @@ export async function signInWithCognito(email: string, password: string): Promis
     ClientId: CLIENT_ID,
     AuthParameters: { USERNAME: email, PASSWORD: password },
   })
-  const result = data.AuthenticationResult as { IdToken?: string; ExpiresIn?: number } | undefined
-  if (!result?.IdToken) {
-    throw new Error('Missing IdToken from Cognito')
+  const result = data.AuthenticationResult as { AccessToken?: string; ExpiresIn?: number } | undefined
+  if (!result?.AccessToken) {
+    throw new Error('Missing AccessToken from Cognito')
   }
   const session: AuthSession = {
     email,
-    idToken: result.IdToken,
+    accessToken: result.AccessToken,
     expiresAt: Date.now() + (result.ExpiresIn ?? 3600) * 1000,
     isLocalDev: false,
   }
@@ -95,7 +95,7 @@ export function signInLocalDev(email: string): AuthSession {
   }
   const session: AuthSession = {
     email,
-    idToken: 'local-dev-token',
+    accessToken: 'local-dev-token',
     expiresAt: Date.now() + 3600 * 1000,
     isLocalDev: true,
   }

@@ -113,6 +113,20 @@ class TestReportsHandlers(unittest.TestCase):
         )
         self.assertEqual(ok_del["statusCode"], 204)
 
+    def test_missing_or_invalid_authorization_rejected(self) -> None:
+        # Missing requestContext on create & delete
+        self.assertEqual(create_report_handler({"body": "{}"}, None, repo=self.repo)["statusCode"], 401)
+        self.assertEqual(delete_report_handler({"pathParameters": {"id": "r1"}}, None, repo=self.repo)["statusCode"], 401)
+
+        # Empty sub claim rejected
+        empty_sub_event = {
+            "requestContext": {"authorizer": {"jwt": {"claims": {"sub": ""}}}},
+            "body": "{}",
+            "pathParameters": {"id": "r1"},
+        }
+        self.assertEqual(create_report_handler(empty_sub_event, None, repo=self.repo)["statusCode"], 401)
+        self.assertEqual(delete_report_handler(empty_sub_event, None, repo=self.repo)["statusCode"], 401)
+
 
 class TestPlanHandler(unittest.TestCase):
     def test_plan_returns_three_windows(self) -> None:
@@ -165,6 +179,24 @@ class TestPlanHandler(unittest.TestCase):
                 None,
             )
         self.assertEqual(resp["statusCode"], 503)
+
+    def test_plan_slow_provider_returns_503(self) -> None:
+        now_utc = datetime.now(timezone.utc).isoformat()
+        with patch("src.handlers.plan.fetch_route", side_effect=ProviderError("osrm", "Routing request failed: timed out")):
+            resp = plan_handler(
+                {
+                    "body": json.dumps(
+                        {
+                            "origin": {"lat": 28.61, "lon": 77.20},
+                            "destination": {"lat": 28.68, "lon": 77.30},
+                            "departureAt": now_utc,
+                        }
+                    )
+                },
+                None,
+            )
+        self.assertEqual(resp["statusCode"], 503)
+        self.assertEqual(json.loads(resp["body"])["error"]["code"], "PROVIDER_UNAVAILABLE")
 
 
 if __name__ == "__main__":

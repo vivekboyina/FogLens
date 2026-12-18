@@ -3,12 +3,9 @@ Transform: AWS::Serverless-2016-10-31
 Description: FogLens MVP backend (API Gateway HTTP API + Python Lambda + DynamoDB)
 
 Parameters:
-  CognitoUserPoolId:
+  PermissionsBoundaryArn:
     Type: String
-    Default: ""
-  CognitoClientId:
-    Type: String
-    Default: ""
+    Description: ARN of the IAM permissions boundary policy for Lambda execution roles
 
 Globals:
   Function:
@@ -20,6 +17,23 @@ Globals:
         REPORTS_TABLE_NAME: !Ref ReportsTable
 
 Resources:
+  FogLensUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+
+  FogLensUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref FogLensUserPool
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
+
   ReportsTable:
     Type: AWS::DynamoDB::Table
     Properties:
@@ -60,15 +74,16 @@ Resources:
           CognitoAuthorizer:
             IdentitySource: "$request.header.Authorization"
             JwtConfiguration:
-              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${CognitoUserPoolId}"
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${FogLensUserPool}"
               audience:
-                - !Ref CognitoClientId
+                - !Ref FogLensUserPoolClient
 
   HealthFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: src/
-      Handler: handlers.health.handler
+      CodeUri: .
+      Handler: src.handlers.health.handler
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
       Events:
         HealthGet:
           Type: HttpApi
@@ -80,8 +95,13 @@ Resources:
   PlanFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: src/
-      Handler: handlers.plan.plan_handler
+      CodeUri: .
+      Handler: src.handlers.plan.plan_handler
+      Timeout: 30
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref ReportsTable
       Events:
         PlanPost:
           Type: HttpApi
@@ -93,8 +113,9 @@ Resources:
   ListReportsFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: src/
-      Handler: handlers.reports.list_reports_handler
+      CodeUri: .
+      Handler: src.handlers.reports.list_reports_handler
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
       Policies:
         - DynamoDBReadPolicy:
             TableName: !Ref ReportsTable
@@ -109,8 +130,9 @@ Resources:
   CreateReportFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: src/
-      Handler: handlers.reports.create_report_handler
+      CodeUri: .
+      Handler: src.handlers.reports.create_report_handler
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref ReportsTable
@@ -123,12 +145,15 @@ Resources:
             Method: POST
             Auth:
               Authorizer: CognitoAuthorizer
+              AuthorizationScopes:
+                - aws.cognito.signin.user.admin
 
   DeleteReportFunction:
     Type: AWS::Serverless::Function
     Properties:
-      CodeUri: src/
-      Handler: handlers.reports.delete_report_handler
+      CodeUri: .
+      Handler: src.handlers.reports.delete_report_handler
+      PermissionsBoundary: !Ref PermissionsBoundaryArn
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref ReportsTable
@@ -141,8 +166,16 @@ Resources:
             Method: DELETE
             Auth:
               Authorizer: CognitoAuthorizer
+              AuthorizationScopes:
+                - aws.cognito.signin.user.admin
 
 Outputs:
   ApiUrl:
     Description: HTTP API endpoint URL
     Value: !Sub "https://${HttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  CognitoUserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref FogLensUserPool
+  CognitoClientId:
+    Description: Cognito Public App Client ID
+    Value: !Ref FogLensUserPoolClient

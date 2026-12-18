@@ -142,7 +142,7 @@ export function ReportPanel({
     setSubmitError(null)
     setSubmittedMsg(null)
     try {
-      const created = await createReport(session.idToken, {
+      const created = await createReport(session.accessToken, {
         lat,
         lon,
         band,
@@ -164,7 +164,7 @@ export function ReportPanel({
   const handleDelete = async (id: string) => {
     if (!session) return
     try {
-      await deleteReport(session.idToken, id)
+      await deleteReport(session.accessToken, id)
       setReports((prev) => prev.filter((r) => r.id !== id))
       onReportsChanged?.()
     } catch (err) {

@@ -1,8 +1,8 @@
-import { Layers, Map, MessageSquarePlus, Moon, Palette, Sun } from 'lucide-react'
+import { Layers, Map, MessageSquarePlus, Moon, Sun } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { FogLensLogo } from './Logo'
 
-export type AppView = 'planner' | 'report' | 'design-system'
+export type AppView = 'planner' | 'report'
 
 export function AppShell({
   view,
@@ -10,14 +10,12 @@ export function AppShell({
   sidebar,
   mapCanvas,
   reportView,
-  designSystemView,
 }: {
   view: AppView
   onViewChange: (v: AppView) => void
   sidebar: ReactNode
   mapCanvas: ReactNode
   reportView: ReactNode
-  designSystemView: ReactNode
 }) {
   const [dark, setDark] = useState(false)
   const [mobileSheetOpen, setMobileSheetOpen] = useState(true)
@@ -59,18 +57,6 @@ export function AppShell({
           </button>
           <button
             type="button"
-            onClick={() => onViewChange('design-system')}
-            className={`inline-flex items-center gap-1.5 rounded px-2.5 py-1 text-xs font-medium transition-colors ${
-              view === 'design-system'
-                ? 'bg-[var(--bg-subtle)] text-[var(--text-primary)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-            }`}
-          >
-            <Palette className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Design System</span>
-          </button>
-          <button
-            type="button"
             onClick={toggleTheme}
             aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
             className="ml-1 inline-flex h-7 w-7 items-center justify-center rounded border border-[var(--border-hairline)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -80,9 +66,7 @@ export function AppShell({
         </nav>
       </header>
 
-      {view === 'design-system' ? (
-        <main className="flex-1 overflow-y-auto p-6">{designSystemView}</main>
-      ) : view === 'report' ? (
+      {view === 'report' ? (
         <main className="flex-1 overflow-y-auto p-6">{reportView}</main>
       ) : (
         <div className="relative flex flex-1 overflow-hidden">
@@ -90,7 +74,7 @@ export function AppShell({
             {sidebar}
           </aside>
 
-          <main className="relative flex-1 overflow-hidden">{mapCanvas}</main>
+          <main className="relative z-0 flex-1 overflow-hidden">{mapCanvas}</main>
 
           {/* Mobile collapsible bottom sheet */}
           <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] md:hidden">

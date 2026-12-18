@@ -40,3 +40,24 @@ h1, h2, h3, .font-display {
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
+
+/* Ensure Tailwind base img rules never hide or collapse Leaflet tiles */
+.leaflet-container .leaflet-tile-pane {
+  z-index: 200;
+  opacity: 1;
+}
+
+.leaflet-container img.leaflet-tile {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.leaflet-container .leaflet-tile-loaded {
+  visibility: visible !important;
+  opacity: 1 !important;
+}
+
+.foglens-picking .leaflet-container,
+.foglens-picking .leaflet-grab {
+  cursor: crosshair !important;
+}

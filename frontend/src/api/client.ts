@@ -68,7 +68,7 @@ export async function planJourney(
   origin: [number, number],
   destination: [number, number],
   departureAtIso: string,
-  timeoutMs = 15000,
+  timeoutMs = 35000,
 ): Promise<PlanResponseDto> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
@@ -98,7 +98,11 @@ export async function planJourney(
   } catch (err) {
     if (err instanceof ApiError) throw err
     if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new ApiError(504, 'TIMEOUT', 'Planning request timed out')
+      throw new ApiError(
+        0,
+        'CLIENT_ABORT',
+        'Browser aborted the request after 35s waiting for /api/v1/plan.',
+      )
     }
     throw new ApiError(503, 'NETWORK_ERROR', 'Unable to reach FogLens backend API')
   } finally {

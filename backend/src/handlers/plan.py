@@ -1,5 +1,9 @@
+import logging
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from src.common.http import error_response, json_response, parse_json_body
 from src.common.validation import Coordinate, ProviderError, ValidationError, validate_coordinate
@@ -41,9 +45,18 @@ def plan_handler(
         return error_response(400, "INVALID_INPUT", str(exc))
 
     try:
-        route = fetch_route(origin, dest)
+        t0 = time.monotonic()
+        route = fetch_route(origin, dest, timeout_seconds=5.0)
+        logger.info("plan_timing step=routing duration_ms=%.1f", (time.monotonic() - t0) * 1000.0)
+
         sampled = sample_route_points(route, max_points=12)
-        forecasts = fetch_visibility_forecasts([Coordinate(p.lat, p.lon) for p in sampled])
+
+        t1 = time.monotonic()
+        forecasts = fetch_visibility_forecasts(
+            [Coordinate(p.lat, p.lon) for p in sampled],
+            timeout_seconds=5.0,
+        )
+        logger.info("plan_timing step=forecast_fetching duration_ms=%.1f", (time.monotonic() - t1) * 1000.0)
     except ValidationError as exc:
         return error_response(400, "INVALID_INPUT", str(exc))
     except ProviderError as exc:
@@ -51,6 +64,7 @@ def plan_handler(
 
     now_utc = datetime.now(timezone.utc)
     nearby_reports: list[ReportRecord] = []
+    t2 = time.monotonic()
     try:
         active_repo = repo or get_reports_repository()
         for pt in sampled:
@@ -58,7 +72,9 @@ def plan_handler(
     except Exception:
         # Forecast-only operation when reports repository is unavailable
         nearby_reports = []
+    logger.info("plan_timing step=report_lookup duration_ms=%.1f", (time.monotonic() - t2) * 1000.0)
 
+    t3 = time.monotonic()
     windows, recommendation = evaluate_departure_windows(
         route=route,
         sampled=sampled,
@@ -67,6 +83,7 @@ def plan_handler(
         nearby_reports=nearby_reports,
         now_utc=now_utc,
     )
+    logger.info("plan_timing step=optimization duration_ms=%.1f", (time.monotonic() - t3) * 1000.0)
 
     return json_response(
         200,
