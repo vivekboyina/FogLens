@@ -5,6 +5,7 @@ export interface RouteSegment {
   passageAt: string
   forecastVisibilityM: number | null
   forecastStatus: 'ok' | 'missing'
+  forecastFogStatus?: 'fog' | 'no_fog_code' | 'unavailable'
   observationSummary: {
     status: 'none' | 'single' | 'corroborated' | 'conflicting'
     dominantBand: string | null

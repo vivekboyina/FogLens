@@ -186,6 +186,9 @@ export function PlannerSidebar({
                         Min: {win.minimumForecastVisibilityM !== null ? `${Math.round(win.minimumForecastVisibilityM)}m` : 'N/A'}
                       </span>
                       <span>Coverage: {Math.round(win.coverage * 100)}%</span>
+                      {!isDemo && win.segments.some((seg) => seg.forecastFogStatus === 'fog') && (
+                        <span className="text-[var(--vis-reduced)]">Model predicts fog along route</span>
+                      )}
                     </div>
                     <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-canvas)]">
                       <div
@@ -277,6 +280,15 @@ export function PlannerSidebar({
                     }
                   />
                 </div>
+                {!isDemo && (
+                  <p className="text-[11px] text-[var(--text-secondary)]">
+                    Open-Meteo fog code: {selectedSegment.forecastFogStatus === 'fog'
+                      ? 'Fog predicted near this point and time'
+                      : selectedSegment.forecastFogStatus === 'no_fog_code'
+                        ? 'No fog code predicted (local fog is still possible)'
+                        : 'Unavailable'}
+                  </p>
+                )}
                 <div className="flex items-center justify-between">
                   <span className="text-[var(--text-secondary)]">Community Reports</span>
                   <span className="font-medium text-[var(--text-primary)]">

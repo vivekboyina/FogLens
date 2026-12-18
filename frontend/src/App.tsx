@@ -40,6 +40,7 @@ function mapPlanToWindows(plan: PlanResponseDto): DepartureWindow[] {
         passageAt: seg.passageAt,
         forecastVisibilityM: seg.forecastVisibilityM,
         forecastStatus: seg.forecastStatus,
+        forecastFogStatus: seg.forecastFogStatus ?? 'unavailable',
         observationSummary: {
           status: (seg.observationSummary?.status as 'none' | 'single' | 'corroborated' | 'conflicting') ?? 'none',
           dominantBand: seg.observationSummary?.dominantBand ?? null,

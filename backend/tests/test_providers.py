@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, timedelta, timezone
 
 from src.common.validation import Coordinate, ProviderError, ValidationError, validate_coordinate
-from src.services.open_meteo import fetch_visibility_forecasts, interpolate_visibility
+from src.services.open_meteo import fetch_visibility_forecasts, forecast_fog_status, interpolate_visibility
 from src.services.osrm import fetch_route, sample_route_points
 
 
@@ -89,6 +89,7 @@ class TestOpenMeteoIntegration(unittest.TestCase):
                 "hourly": {
                     "time": [t0, t1, t2],
                     "visibility": [400.0, 800.0, None],
+                    "weather_code": [45, 0, None],
                 }
             },
             {
@@ -109,6 +110,9 @@ class TestOpenMeteoIntegration(unittest.TestCase):
         )
         self.assertEqual(len(forecasts), 2)
         self.assertEqual(forecasts[0].times[0].tzinfo, timezone.utc)
+        self.assertEqual(forecast_fog_status(forecasts[0], datetime(2026, 12, 17, 10, 0, tzinfo=timezone.utc)), "fog")
+        self.assertEqual(forecast_fog_status(forecasts[0], datetime(2026, 12, 17, 11, 0, tzinfo=timezone.utc)), "no_fog_code")
+        self.assertEqual(forecast_fog_status(forecasts[0], datetime(2026, 12, 17, 12, 0, tzinfo=timezone.utc)), "unavailable")
 
         mid_time = datetime(2026, 12, 17, 10, 30, tzinfo=timezone.utc)
         val, status = interpolate_visibility(forecasts[0], mid_time)

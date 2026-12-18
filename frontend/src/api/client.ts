@@ -4,6 +4,7 @@ export interface PlanSegmentDto {
   passageAt: string
   forecastVisibilityM: number | null
   forecastStatus: 'ok' | 'missing'
+  forecastFogStatus?: 'fog' | 'no_fog_code' | 'unavailable'
   observationSummary: {
     status: string
     confidence: string

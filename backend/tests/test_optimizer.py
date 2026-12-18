@@ -37,6 +37,20 @@ class TestDepartureOptimizer(unittest.TestCase):
         self.assertFalse(rec["isTied"])  # type: ignore[index]
         self.assertEqual(windows[2]["rank"], 1)
 
+    def test_fog_code_is_separate_from_visibility_ranking(self) -> None:
+        forecasts = [
+            PointForecast(lat=p.lat, lon=p.lon, times=self.times, visibility_m=[2000.0] * 5,
+                          weather_codes=[45, 0, 0, 0, 0])
+            for p in self.sampled
+        ]
+        windows, rec = evaluate_departure_windows(
+            self.route, self.sampled, forecasts, self.now, now_utc=self.now
+        )
+        self.assertEqual(windows[0]["segments"][0]["forecastFogStatus"], "fog")
+        self.assertEqual(windows[1]["segments"][0]["forecastFogStatus"], "no_fog_code")
+        self.assertEqual(windows[0]["lowVisibilityExposureMinutes"], 0)
+        self.assertEqual(rec["offsetMinutes"], 0)
+
     def test_ties_pick_earliest_and_mark_tied(self) -> None:
         vis = [1200.0] * 5
         forecasts = [

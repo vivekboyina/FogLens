@@ -4,7 +4,7 @@ from typing import Any
 from src.common.validation import Coordinate
 from src.repositories.reports_repo import ReportRecord
 from src.services.intelligence import detect_discrepancy, summarize_segment_observations
-from src.services.open_meteo import PointForecast, interpolate_visibility
+from src.services.open_meteo import PointForecast, forecast_fog_status, interpolate_visibility
 from src.services.osrm import RouteResult, SampledPoint
 
 WINDOW_OFFSETS_MINUTES = (0, 60, 120)
@@ -37,6 +37,7 @@ def evaluate_departure_windows(
         for pt, fc in zip(sampled, forecasts):
             passage_at = win_dep + timedelta(seconds=pt.elapsed_seconds)
             vis_m, status = interpolate_visibility(fc, passage_at)
+            fog_status = forecast_fog_status(fc, passage_at)
             if vis_m is not None:
                 valid_count += 1
                 min_vis = vis_m if min_vis is None else min(min_vis, vis_m)
@@ -62,6 +63,7 @@ def evaluate_departure_windows(
                     "passageAt": passage_at.isoformat(),
                     "forecastVisibilityM": vis_m,
                     "forecastStatus": status,
+                    "forecastFogStatus": fog_status,
                     "observationSummary": obs_summary,
                     "discrepancy": discrepancy,
                 }

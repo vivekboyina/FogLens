@@ -4,7 +4,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Callable
 
 from src.common.cache import TTLCache
@@ -19,6 +19,7 @@ class PointForecast:
     lon: float
     times: list[datetime]
     visibility_m: list[float | None]
+    weather_codes: list[int | None] | None = None
 
 
 _forecast_cache: TTLCache[list[PointForecast]] = TTLCache(ttl_seconds=300.0, max_entries=64)
@@ -68,7 +69,7 @@ def fetch_visibility_forecasts(
     url = (
         f"{base_url}/v1/forecast"
         f"?latitude={lats}&longitude={lons}"
-        "&hourly=visibility&timezone=UTC&forecast_days=2"
+        "&hourly=visibility,weather_code&timezone=UTC&forecast_days=2"
     )
 
     getter = http_get or _default_http_get
@@ -89,19 +90,24 @@ def fetch_visibility_forecasts(
             raise ProviderError("open-meteo", "Missing hourly forecast block")
         raw_times = hourly.get("time")
         raw_vis = hourly.get("visibility")
+        raw_codes = hourly.get("weather_code")
         if not isinstance(raw_times, list) or not isinstance(raw_vis, list) or len(raw_times) != len(raw_vis):
             raise ProviderError("open-meteo", "Invalid hourly time/visibility arrays")
+        if raw_codes is not None and (not isinstance(raw_codes, list) or len(raw_codes) != len(raw_times)):
+            raw_codes = None
 
         times = [_parse_utc_timestamp(t) for t in raw_times]
         vis: list[float | None] = [
             None if v is None else float(v) for v in raw_vis
         ]
+        codes = [int(v) if isinstance(v, int) and not isinstance(v, bool) else None for v in raw_codes] if raw_codes is not None else None
         forecasts.append(
             PointForecast(
                 lat=coord.lat,
                 lon=coord.lon,
                 times=times,
                 visibility_m=vis,
+                weather_codes=codes,
             )
         )
 
@@ -144,4 +150,20 @@ def interpolate_visibility(
             return prev_v + (curr_v - prev_v) * weight, "ok"
 
     return None, "missing"
+
+
+def forecast_fog_status(forecast: PointForecast, target_time: datetime) -> str:
+    """Use the nearest hourly WMO code; unknown if no code within 30 minutes."""
+    if target_time.tzinfo is None:
+        raise ValidationError("target_time must be timezone-aware")
+    if not forecast.times or forecast.weather_codes is None:
+        return "unavailable"
+    target_utc = target_time.astimezone(timezone.utc)
+    idx = min(range(len(forecast.times)), key=lambda i: abs(forecast.times[i] - target_utc))
+    if abs(forecast.times[idx] - target_utc) > timedelta(minutes=30) or idx >= len(forecast.weather_codes):
+        return "unavailable"
+    code = forecast.weather_codes[idx]
+    if code is None:
+        return "unavailable"
+    return "fog" if code in (45, 48) else "no_fog_code"
 
