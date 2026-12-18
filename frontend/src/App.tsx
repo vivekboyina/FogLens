@@ -155,6 +155,17 @@ export function App() {
     }
   }
 
+  const handleSelectPlace = (target: 'origin' | 'destination', lat: number, lon: number) => {
+    if (target === 'origin') setOrigin([lat, lon])
+    else setDestination([lat, lon])
+    setPickTarget(null)
+    setApiError(null)
+    if (mode === 'live' && liveWindows) {
+      setNeedsReplan(true)
+      setSelectedSegment(null)
+    }
+  }
+
   const handleDepartureChange = (val: string) => {
     setDepartureDateTime(val)
     if (mode === 'live' && liveWindows) {
@@ -224,6 +235,7 @@ export function App() {
         destination={destination}
         pickTarget={pickTarget}
         onSetPickTarget={setPickTarget}
+        onSelectPlace={handleSelectPlace}
         departureDateTime={departureDateTime}
         onDepartureChange={handleDepartureChange}
         windows={windows}

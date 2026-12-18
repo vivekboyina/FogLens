@@ -4,6 +4,7 @@ import {
   type RouteSegment,
 } from '../data/mockJourney'
 import type { PickTarget } from './PlannerMap'
+import { PlaceSearch } from './PlaceSearch'
 import { VisibilityBadge } from './ui/Badge'
 
 function visibilityTone(visM: number | null) {
@@ -30,6 +31,7 @@ export function PlannerSidebar({
   destination,
   pickTarget,
   onSetPickTarget,
+  onSelectPlace,
   departureDateTime,
   onDepartureChange,
   windows,
@@ -46,6 +48,7 @@ export function PlannerSidebar({
   destination: [number, number]
   pickTarget: PickTarget
   onSetPickTarget: (target: PickTarget) => void
+  onSelectPlace: (target: 'origin' | 'destination', lat: number, lon: number) => void
   departureDateTime: string
   onDepartureChange: (val: string) => void
   windows: DepartureWindow[]
@@ -88,6 +91,7 @@ export function PlannerSidebar({
               {pickTarget === 'origin' ? 'Click map...' : 'Pick'}
             </button>
           </div>
+          <PlaceSearch label="origin" onSelect={(place) => onSelectPlace('origin', place.lat, place.lon)} />
           <div className="flex items-center justify-between rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5">
             <span className="inline-flex items-center gap-1.5 tabular-nums">
               <Navigation className="h-3.5 w-3.5 text-[var(--vis-reduced)]" aria-hidden="true" />
@@ -105,6 +109,7 @@ export function PlannerSidebar({
               {pickTarget === 'destination' ? 'Click map...' : 'Pick'}
             </button>
           </div>
+          <PlaceSearch label="destination" onSelect={(place) => onSelectPlace('destination', place.lat, place.lon)} />
         </div>
       </section>
 
