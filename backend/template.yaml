@@ -115,6 +115,7 @@ Resources:
     Properties:
       CodeUri: .
       Handler: src.handlers.reports.list_reports_handler
+      Timeout: 30
       PermissionsBoundary: !Ref PermissionsBoundaryArn
       Policies:
         - DynamoDBReadPolicy:
