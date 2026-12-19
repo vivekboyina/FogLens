@@ -12,7 +12,7 @@ Amplify Hosting serves the frontend. API Gateway HTTP API and Python Lambda hand
 
 ## Verification and limitations
 
-Live planning for Connaught Place → Cyber City and the separate fog-code display were verified in desktop and mobile browser viewports. Physical-device testing and a live signed-in report submission, readback, and deletion round trip remain unverified. Forecasts are regional model estimates, coverage and community observations can be sparse, and public provider availability can affect results. FogLens is an advisory planning prototype. The labelled simulation shows a reproducible disagreement, and observation pins appear only in its +0-minute window.
+Live planning for Connaught Place → Cyber City and the separate fog-code display were verified in desktop and mobile browser viewports. Live signed-in report submission, nearby readback, and owner deletion were manually verified. Physical-device testing remains unverified. Forecasts are regional model estimates, coverage and community observations can be sparse, and public provider availability can affect results. FogLens is an advisory planning prototype. The labelled simulation shows a reproducible disagreement, and observation pins appear only in its +0-minute window.
 
 ## AI tools and data credits
 

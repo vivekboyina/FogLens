@@ -11,7 +11,7 @@
 
 Forecasts are regional model estimates. Local fog is possible even when there is no fog code or nearby report. Use the comparisons as planning context only.
 
-Live route planning and the fog-code display were verified in desktop and mobile browser viewports. Physical-device testing and a live signed-in report submission, readback, and deletion round trip remain unverified.
+Live route planning and the fog-code display were verified in desktop and mobile browser viewports. Live signed-in report submission, nearby readback, and owner deletion were manually verified. Physical-device testing remains unverified.
 
 ## Stack
 The React, TypeScript, Tailwind, and Leaflet frontend runs on AWS Amplify Hosting. AWS SAM defines the Python Lambda backend, API Gateway HTTP API, DynamoDB, and Cognito. See the [deployment guide](docs/DEPLOYMENT.md) and [submission writeup](docs/SUBMISSION.md).
