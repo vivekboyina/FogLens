@@ -1,13 +1,17 @@
 # FogLens
 **See beyond the fog.** A winter travel planning prototype combining modelled visibility forecasts, recent community observations and route/time comparison. For AWS Winter Hacks 2026.
 
-## MVP demo
-1. Pick origin/destination (map pins or preset locations) and earliest departure.
-2. Compare three departure windows on the same road route, using weather samples at estimated passage times.
-3. Inspect a segment with a recent community report that disagrees with the forecast. See source, age, and confidence separately.
-4. Submit a report as a passenger or stationary observer; refresh the analysis.
+[Open the deployed FogLens app](https://main.dohonty113ocj.amplifyapp.com/)
 
-Forecasts are regional model estimates, not measured road visibility. No report does not mean clear roads. Results are advisory, not safe-driving guidance. Demo fixtures are clearly labelled and isolated from live data.
+## Try FogLens
+
+- **Live API** — Choose endpoints with map pins or place search, or use the default Connaught Place → Cyber City route. Set a departure time and select **Plan Route via API** to compare +0, +60, and +120 minutes on the same route. Select a segment to see modelled visibility in metres, the separate Open-Meteo fog-code result, and any nearby report summary for the +0-minute window.
+- **Simulated Demo Mode** — Select **Demo Mode** and the +0-minute window for a labelled sample route, forecast, and community observations. Select the second segment to see a 650 m forecast alongside corroborated sample reports below 100 m. Observation pins appear only in this simulated window, and the fixtures stay out of live storage.
+- **Report** — The signed-in form lets stationary observers and passengers choose an estimated visibility band and consent to sharing an approximate location. Use an actual observation from your current area.
+
+Forecasts are regional model estimates. Local fog is possible even when there is no fog code or nearby report. Use the comparisons as planning context only.
+
+Live route planning and the fog-code display were verified in desktop and mobile browser viewports. Physical-device testing and a live signed-in report submission, readback, and deletion round trip remain unverified.
 
 ## Stack
-React + TypeScript + Tailwind + Leaflet; Python + AWS Lambda + API Gateway + DynamoDB + Cognito; AWS SAM and Amplify Hosting; Open-Meteo and OSRM public demo services (limited, noncommercial prototype use). See docs for contracts. AWS deployment and real device validation remain pending.
+The React, TypeScript, Tailwind, and Leaflet frontend runs on AWS Amplify Hosting. AWS SAM defines the Python Lambda backend, API Gateway HTTP API, DynamoDB, and Cognito. See the [deployment guide](docs/DEPLOYMENT.md) and [submission writeup](docs/SUBMISSION.md).
